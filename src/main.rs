@@ -38,7 +38,13 @@ struct ConfigFile {
 }
 
 #[derive(Parser)]
-#[command(name = "reg", version = "0.1", about = "Project boilerplate generator")]
+#[command(
+    name = "reg",
+    version = "1.0",
+    about = "Project boilerplate generator",
+    long_about = "CLI tool to quickly create project repositories with standard files and templates.\nYou can initialize a project or add individual files. All commands are interactive and guided.",
+    after_help = "Example usage:\n  reg init --github\n  reg add readme\n  reg add license --license MIT"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -46,14 +52,25 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    #[command(
+        about = "Initialize a new project with standard files",
+        long_about = "Creates README, LICENSE, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, and optionally GitHub templates."
+    )]
     Init {
-        #[arg(long)]
+        #[arg(long, help = "Include GitHub templates (.github folder)")]
         github: bool,
     },
+    #[command(
+        about = "Add a single file to your project",
+        long_about = "Add individual files like README, LICENSE, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, or GitHub templates."
+    )]
     Add {
         #[arg(value_parser = ["readme", "contribution", "code-of-conduct", "security", "license", "github", "config"])]
         file: String,
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "Specify license type (MIT, Apache-2.0, GPL-3.0, BSD-3-Clause, Unlicense)"
+        )]
         license: Option<String>,
     },
 }
