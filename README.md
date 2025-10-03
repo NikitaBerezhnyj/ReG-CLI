@@ -55,9 +55,9 @@ ReG автоматизує створення стандартної докум�
 
 ### Використання
 
-Після встановлення проекту ви можете:
+Після встановлення проєкту ви можете виконувати такі дії:
 
-1. **Створити конфігураційний файл** (перше налаштування):
+1. Створити конфігураційний файл (перше налаштування):
 
    ```bash
    reg add config
@@ -65,40 +65,54 @@ ReG автоматизує створення стандартної докум�
 
    Вас попросять ввести:
 
-   - Ім'я автора
-   - Назву проекту
+   - Ім’я автора
+   - Назву проєкту
    - Бажану ліцензію
 
-2. **Ініціалізувати новий проект** з усіма стандартними файлами:
+2. Ініціалізувати новий проєкт зі стандартними файлами:
 
    ```bash
    reg init
    ```
 
-   Додати шаблони GitHub:
+   Додати також шаблони GitHub можна так:
 
    ```bash
    reg init --github
    ```
 
-3. **Додати окремі файли** до існуючого проекту:
+3. Додати файли до існуючого проєкту:
 
-   ```bash
-   reg add readme
-   reg add license
-   reg add contribution
-   reg add code-of-conduct
-   reg add security
-   reg add github
-   ```
+   - Додавання одного файлу напряму:
 
-4. **Оновити конфігурацію** у будь-який час:
+     ```bash
+     reg add readme
+     reg add license
+     reg add contribution
+     reg add code-of-conduct
+     reg add security
+     reg add github
+     ```
+
+     > Для ліцензії можна відразу вказати її тип:
+     >
+     > ```bash
+     > reg add license --license MIT
+     > ```
+
+   - Групове додавання кількох файлів (через інтерактивне меню):
+
+     ```bash
+     reg add
+     ```
+
+     Далі з’явиться **MultiSelect**, де можна обрати одразу кілька файлів.
+
+4. Оновити конфігурацію у будь-який момент:
 
    ```bash
    reg add config
    ```
-
-Інструмент автоматично використовує збережену конфігурацію для наступних операцій, запитуючи лише відсутню інформацію.
 
 ### Ліцензія та правила спільноти
 
@@ -162,49 +176,64 @@ To get started with ReG, follow these steps:
 
 ### Usage
 
-Once the project is installed, you can:
+After installing the project, you can perform the following actions:
 
-1. **Create a configuration file** (first-time setup):
+1. **Create a configuration file** (initial setup):
 
    ```bash
    reg add config
    ```
 
-   This will prompt you for:
+   You will be prompted to enter:
 
    - Author name
    - Project name
    - Preferred license
 
-2. **Initialize a new project** with all standard files:
+2. **Initialize a new project** with standard files:
 
    ```bash
    reg init
    ```
 
-   Add GitHub templates:
+   To also include GitHub templates:
 
    ```bash
    reg init --github
    ```
 
-3. **Add individual files** to an existing project:
+3. **Add files** to an existing project:
 
-   ```bash
-   reg add readme
-   reg add license
-   reg add contribution
-   reg add code-of-conduct
-   reg add security
-   reg add github
-   ```
+   - Add a single file directly:
 
-4. **Update configuration** at any time:
+     ```bash
+     reg add readme
+     reg add license
+     reg add contribution
+     reg add code-of-conduct
+     reg add security
+     reg add github
+     ```
+
+     > For the license, you can immediately specify its type:
+     >
+     > ```bash
+     > reg add license --license MIT
+     > ```
+
+   - Add multiple files at once (via an interactive menu):
+
+     ```bash
+     reg add
+     ```
+
+     An interactive **MultiSelect** will appear, allowing you to choose several files at once.
+
+4. **Update the configuration** at any time:
+
    ```bash
    reg add config
    ```
-
-The tool will automatically use your saved configuration for subsequent operations, only prompting for missing information.
 
 ### License & Community Guidelines
 
