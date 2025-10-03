@@ -65,8 +65,8 @@ enum Commands {
         long_about = "Add individual files like README, LICENSE, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, or GitHub templates."
     )]
     Add {
-        #[arg(value_parser = ["readme", "contribution", "code-of-conduct", "security", "license", "github", "config"])]
-        file: String,
+        #[arg(value_parser = ["readme", "contribution", "code-of-conduct", "security", "license", "github", "config"], required = false)]
+        file: Option<String>,
         #[arg(
             long,
             help = "Specify license type (MIT, Apache-2.0, GPL-3.0, BSD-3-Clause, Unlicense)"
@@ -92,28 +92,37 @@ fn main() -> io::Result<()> {
             init_project(&current_dir, &info, &license, github)?;
         }
         Commands::Add { file, license } => {
-            if file == "config" {
-                add_config()?;
-            } else {
-                let config: ConfigFile = load_or_create_config()?;
-                let info: UserInfo = UserInfo {
-                    author: config.author.expect("Author must be set"),
-                    project: config.project_name.expect("Project name must be set"),
-                    year: Utc::now().year(),
-                };
+            let config: ConfigFile = load_or_create_config()?;
+            let info: UserInfo = UserInfo {
+                author: config.author.clone().expect("Author must be set"),
+                project: config
+                    .project_name
+                    .clone()
+                    .expect("Project name must be set"),
+                year: Utc::now().year(),
+            };
 
-                let lic: String = if file == "license" {
-                    license.or(config.license).unwrap_or_else(prompt_license)
+            if let Some(file) = file {
+                if file == "config" {
+                    add_config()?;
                 } else {
-                    String::new()
-                };
+                    let lic: String = if file == "license" {
+                        license
+                            .or(config.license.clone())
+                            .unwrap_or_else(prompt_license)
+                    } else {
+                        String::new()
+                    };
 
-                add_file(
-                    &current_dir,
-                    &info,
-                    &file,
-                    if lic.is_empty() { None } else { Some(&lic) },
-                )?;
+                    add_file(
+                        &current_dir,
+                        &info,
+                        &file,
+                        if lic.is_empty() { None } else { Some(&lic) },
+                    )?;
+                }
+            } else {
+                interactive_add(&current_dir, &info, &config)?;
             }
         }
     }
@@ -321,5 +330,38 @@ fn add_config() -> io::Result<()> {
     println!("  Author: {}", config.author.unwrap());
     println!("  Project: {}", config.project_name.unwrap());
     println!("  License: {}", config.license.unwrap());
+    Ok(())
+}
+
+fn interactive_add(target_dir: &Path, info: &UserInfo, config: &ConfigFile) -> io::Result<()> {
+    use inquire::MultiSelect;
+
+    let options: Vec<&str> = vec![
+        "readme",
+        "contribution",
+        "code-of-conduct",
+        "security",
+        "license",
+        "github",
+    ];
+
+    let choices: Vec<&str> = MultiSelect::new("Select files to add:", options)
+        .prompt()
+        .unwrap_or_default();
+
+    for choice in choices {
+        if choice == "config" {
+            add_config()?;
+        } else {
+            let license: Option<String> = if choice == "license" {
+                config.license.clone().or_else(|| Some(prompt_license()))
+            } else {
+                None
+            };
+
+            add_file(target_dir, info, choice, license.as_deref())?;
+        }
+    }
+
     Ok(())
 }
