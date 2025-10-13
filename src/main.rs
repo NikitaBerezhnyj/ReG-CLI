@@ -2,14 +2,17 @@ use chrono::{Datelike, Utc};
 use clap::{Parser, Subcommand};
 use inquire::Select;
 use inquire::Text;
+use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::fs::DirEntry;
 use std::io;
 use std::path::{Path, PathBuf};
 
+#[derive(RustEmbed)]
+#[folder = "templates/"]
+struct Asset;
+
 const CONFIG_FILE: &str = "reg-config.toml";
-const TEMPLATES_DIR: &str = "templates";
 const LICENSES: &[&str] = &["MIT", "Apache-2.0", "GPL-3.0", "BSD-3-Clause", "Unlicense"];
 const INIT_FILES: &[&str] = &[
     "readme",
@@ -18,7 +21,6 @@ const INIT_FILES: &[&str] = &[
     "security",
     "license",
 ];
-
 const PLACEHOLDER_YEAR: &str = "<YEAR>";
 const PLACEHOLDER_AUTHOR: &str = "<AUTHOR>";
 const PLACEHOLDER_PROJECT: &str = "<PROJECT_NAME>";
@@ -40,7 +42,7 @@ struct ConfigFile {
 #[derive(Parser)]
 #[command(
     name = "reg",
-    version = "1.0",
+    version = "1.1",
     about = "Project boilerplate generator",
     long_about = "CLI tool to quickly create project repositories with standard files and templates.\nYou can initialize a project or add individual files. All commands are interactive and guided.",
     after_help = "Example usage:\n  reg init --github\n  reg add readme\n  reg add license --license MIT"
@@ -88,7 +90,6 @@ fn main() -> io::Result<()> {
                 year: Utc::now().year(),
             };
             let license: String = config.license.expect("License must be set");
-
             init_project(&current_dir, &info, &license, github)?;
         }
         Commands::Add { file, license } => {
@@ -101,7 +102,6 @@ fn main() -> io::Result<()> {
                     .expect("Project name must be set"),
                 year: Utc::now().year(),
             };
-
             if let Some(file) = file {
                 if file == "config" {
                     add_config()?;
@@ -113,7 +113,6 @@ fn main() -> io::Result<()> {
                     } else {
                         String::new()
                     };
-
                     add_file(
                         &current_dir,
                         &info,
@@ -131,7 +130,6 @@ fn main() -> io::Result<()> {
 
 fn load_or_create_config() -> io::Result<ConfigFile> {
     let config_path = Path::new(CONFIG_FILE);
-
     if config_path.exists() {
         if let Ok(content) = fs::read_to_string(config_path) {
             if let Ok(cfg) = toml::from_str::<ConfigFile>(&content) {
@@ -143,7 +141,6 @@ fn load_or_create_config() -> io::Result<ConfigFile> {
         }
         println!("Config file exists but is incomplete. Please provide missing information:");
     }
-
     create_new_config()
 }
 
@@ -151,11 +148,9 @@ fn create_new_config() -> io::Result<ConfigFile> {
     let author: String = Text::new("Enter author name:")
         .prompt()
         .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
-
     let project: String = Text::new("Enter project name:")
         .prompt()
         .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
-
     let license: String = prompt_license();
 
     let config: ConfigFile = ConfigFile {
@@ -163,9 +158,7 @@ fn create_new_config() -> io::Result<ConfigFile> {
         project_name: Some(project),
         license: Some(license),
     };
-
     save_config(&config)?;
-
     Ok(config)
 }
 
@@ -192,12 +185,21 @@ fn init_project(target_dir: &Path, info: &UserInfo, license: &str, github: bool)
     for f in INIT_FILES {
         add_file(target_dir, info, f, Some(license))?;
     }
-
     if github {
         add_file(target_dir, info, "github", None)?;
     }
-
     Ok(())
+}
+
+fn get_embedded_file(path: &str) -> io::Result<String> {
+    Asset::get(path)
+        .and_then(|file| String::from_utf8(file.data.to_vec()).ok())
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("Template file not found: {}", path),
+            )
+        })
 }
 
 fn add_file(
@@ -206,38 +208,36 @@ fn add_file(
     file_type: &str,
     license: Option<&str>,
 ) -> io::Result<()> {
-    let templates_dir: &Path = Path::new(TEMPLATES_DIR);
-
-    let (src_path, dst_path) = match file_type {
-        "readme" => (
-            templates_dir.join("README.md"),
-            target_dir.join("README.md"),
-        ),
-        "contribution" => (
-            templates_dir.join("CONTRIBUTING.md"),
-            target_dir.join("CONTRIBUTING.md"),
-        ),
-        "code-of-conduct" => (
-            templates_dir.join("CODE_OF_CONDUCT.md"),
-            target_dir.join("CODE_OF_CONDUCT.md"),
-        ),
-        "security" => (
-            templates_dir.join("SECURITY.md"),
-            target_dir.join("SECURITY.md"),
-        ),
+    match file_type {
+        "readme" => {
+            let content = get_embedded_file("README.md")?;
+            let dst_path = target_dir.join("README.md");
+            write_with_placeholders(&dst_path, &content, info)?;
+        }
+        "contribution" => {
+            let content = get_embedded_file("CONTRIBUTING.md")?;
+            let dst_path = target_dir.join("CONTRIBUTING.md");
+            write_with_placeholders(&dst_path, &content, info)?;
+        }
+        "code-of-conduct" => {
+            let content = get_embedded_file("CODE_OF_CONDUCT.md")?;
+            let dst_path = target_dir.join("CODE_OF_CONDUCT.md");
+            write_with_placeholders(&dst_path, &content, info)?;
+        }
+        "security" => {
+            let content = get_embedded_file("SECURITY.md")?;
+            let dst_path = target_dir.join("SECURITY.md");
+            write_with_placeholders(&dst_path, &content, info)?;
+        }
         "license" => {
             let lic: &str = license.expect("License type must be provided for 'license'");
-            (
-                templates_dir.join("licenses").join(lic),
-                target_dir.join("LICENSE"),
-            )
+            let content = get_embedded_file(&format!("licenses/{}", lic))?;
+            let dst_path = target_dir.join("LICENSE");
+            write_with_placeholders(&dst_path, &content, info)?;
         }
         "github" => {
-            let github_src: PathBuf = templates_dir.join(".github");
             let github_dst: PathBuf = target_dir.join(".github");
-            copy_dir_recursive(&github_src, &github_dst)?;
-            replace_placeholders_in_dir(&github_dst, info)?;
-            return Ok(());
+            copy_github_templates(&github_dst, info)?;
         }
         _ => {
             return Err(io::Error::new(
@@ -246,79 +246,51 @@ fn add_file(
             ));
         }
     };
+    Ok(())
+}
 
-    copy_with_overwrite_prompt(&src_path, &dst_path)?;
-
+fn write_with_placeholders(dst_path: &Path, content: &str, info: &UserInfo) -> io::Result<()> {
     if dst_path.exists() {
-        replace_placeholders_in_file(&dst_path, info)?;
-    }
-
-    Ok(())
-}
-
-fn replace_placeholders_in_file(path: &Path, info: &UserInfo) -> io::Result<()> {
-    let content: String = fs::read_to_string(path)?;
-    let content: String = content
-        .replace(PLACEHOLDER_YEAR, &info.year.to_string())
-        .replace(PLACEHOLDER_AUTHOR, &info.author)
-        .replace(PLACEHOLDER_PROJECT, &info.project);
-    fs::write(path, content)?;
-    println!("Updated placeholders in file: {}", path.display());
-    Ok(())
-}
-
-fn copy_with_overwrite_prompt(src: &Path, dst: &Path) -> io::Result<()> {
-    if dst.exists() {
         let options: Vec<&str> = vec!["Overwrite", "Skip"];
         let choice: &str = Select::new(
             &format!(
                 "File {} already exists. What would you like to do?",
-                dst.display()
+                dst_path.display()
             ),
             options,
         )
         .prompt()
         .unwrap();
-
         if choice == "Skip" {
-            println!("Skipped: {}", dst.display());
+            println!("Skipped: {}", dst_path.display());
             return Ok(());
         }
     }
 
-    fs::copy(src, dst)?;
-    println!("Copied: {}", dst.display());
+    let content = content
+        .replace(PLACEHOLDER_YEAR, &info.year.to_string())
+        .replace(PLACEHOLDER_AUTHOR, &info.author)
+        .replace(PLACEHOLDER_PROJECT, &info.project);
+
+    if let Some(parent) = dst_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(dst_path, content)?;
+    println!("Created: {}", dst_path.display());
     Ok(())
 }
 
-fn copy_dir_recursive(src: &Path, dst: &Path) -> io::Result<()> {
-    if !dst.exists() {
-        fs::create_dir_all(dst)?;
-    }
+fn copy_github_templates(dst: &Path, info: &UserInfo) -> io::Result<()> {
+    for file_path in Asset::iter() {
+        let path_str = file_path.as_ref();
 
-    for entry in fs::read_dir(src)? {
-        let entry: DirEntry = entry?;
-        let path: PathBuf = entry.path();
-        let dest_path: PathBuf = dst.join(entry.file_name());
+        if path_str.starts_with(".github/") {
+            let content = get_embedded_file(path_str)?;
 
-        if path.is_dir() {
-            copy_dir_recursive(&path, &dest_path)?;
-        } else {
-            copy_with_overwrite_prompt(&path, &dest_path)?;
-        }
-    }
-    Ok(())
-}
+            let relative_path = path_str.strip_prefix(".github/").unwrap();
+            let dst_path = dst.join(relative_path);
 
-fn replace_placeholders_in_dir(dir: &Path, info: &UserInfo) -> io::Result<()> {
-    for entry in fs::read_dir(dir)? {
-        let entry: DirEntry = entry?;
-        let path: PathBuf = entry.path();
-
-        if path.is_dir() {
-            replace_placeholders_in_dir(&path, info)?;
-        } else {
-            replace_placeholders_in_file(&path, info)?;
+            write_with_placeholders(&dst_path, &content, info)?;
         }
     }
     Ok(())
@@ -335,7 +307,6 @@ fn add_config() -> io::Result<()> {
 
 fn interactive_add(target_dir: &Path, info: &UserInfo, config: &ConfigFile) -> io::Result<()> {
     use inquire::MultiSelect;
-
     let options: Vec<&str> = vec![
         "readme",
         "contribution",
@@ -344,7 +315,6 @@ fn interactive_add(target_dir: &Path, info: &UserInfo, config: &ConfigFile) -> i
         "license",
         "github",
     ];
-
     let choices: Vec<&str> = MultiSelect::new("Select files to add:", options)
         .prompt()
         .unwrap_or_default();
@@ -358,10 +328,8 @@ fn interactive_add(target_dir: &Path, info: &UserInfo, config: &ConfigFile) -> i
             } else {
                 None
             };
-
             add_file(target_dir, info, choice, license.as_deref())?;
         }
     }
-
     Ok(())
 }
