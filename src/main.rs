@@ -97,7 +97,7 @@ fn resolve(
 #[derive(Parser)]
 #[command(
     name = "reg-cli",
-    version = "1.1",
+    version,
     about = "Project boilerplate generator",
     long_about = "CLI tool to quickly create project repositories with standard files and templates.\nYou can initialize a project or add individual files. All commands are interactive and guided.",
     after_help = "Example usage:\n  reg-cli init --github\n  reg-cli add readme\n  reg-cli add license --license MIT"
