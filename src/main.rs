@@ -1,7 +1,7 @@
 use chrono::{Datelike, Utc};
 use clap::{Parser, Subcommand};
-use inquire::Select;
 use inquire::Text;
+use inquire::{Confirm, MultiSelect, Select};
 use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -21,35 +21,96 @@ const INIT_FILES: &[&str] = &[
     "security",
     "license",
 ];
+const FILES: &[(&str, &str, &str)] = &[
+    ("readme", "README.md", "README.md"),
+    ("contribution", "CONTRIBUTING.md", "CONTRIBUTING.md"),
+    (
+        "code-of-conduct",
+        "CODE_OF_CONDUCT.md",
+        "CODE_OF_CONDUCT.md",
+    ),
+    ("security", "SECURITY.md", "SECURITY.md"),
+];
 const PLACEHOLDER_YEAR: &str = "<YEAR>";
 const PLACEHOLDER_AUTHOR: &str = "<AUTHOR>";
 const PLACEHOLDER_PROJECT: &str = "<PROJECT_NAME>";
 
-#[derive(Debug, Clone)]
-struct UserInfo {
-    author: String,
-    project: String,
-    year: i32,
+#[derive(Debug, Default, Deserialize, Serialize)]
+struct ConfigFile {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    author: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    project_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    license: Option<String>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
-struct ConfigFile {
-    author: Option<String>,
-    project_name: Option<String>,
-    license: Option<String>,
+struct Session {
+    config: ConfigFile,
+    dirty: bool,
+}
+
+impl Session {
+    fn load() -> Self {
+        let config = fs::read_to_string(CONFIG_FILE)
+            .ok()
+            .and_then(|content| toml::from_str(&content).ok())
+            .unwrap_or_default();
+        Session {
+            config,
+            dirty: false,
+        }
+    }
+
+    fn author(&mut self) -> io::Result<String> {
+        resolve(&mut self.config.author, &mut self.dirty, || {
+            ask("Enter author name:")
+        })
+    }
+
+    fn project(&mut self) -> io::Result<String> {
+        resolve(&mut self.config.project_name, &mut self.dirty, || {
+            ask("Enter project name:")
+        })
+    }
+
+    fn license(&mut self, requested: Option<&str>) -> io::Result<String> {
+        match requested {
+            Some(license) => Ok(license.to_string()),
+            None => resolve(&mut self.config.license, &mut self.dirty, prompt_license),
+        }
+    }
+}
+
+fn resolve(
+    slot: &mut Option<String>,
+    dirty: &mut bool,
+    prompt: impl FnOnce() -> io::Result<String>,
+) -> io::Result<String> {
+    if slot.is_none() {
+        *slot = Some(prompt()?);
+        *dirty = true;
+    }
+    Ok(slot.clone().unwrap())
 }
 
 #[derive(Parser)]
 #[command(
-    name = "reg",
+    name = "reg-cli",
     version = "1.1",
     about = "Project boilerplate generator",
     long_about = "CLI tool to quickly create project repositories with standard files and templates.\nYou can initialize a project or add individual files. All commands are interactive and guided.",
-    after_help = "Example usage:\n  reg init --github\n  reg add readme\n  reg add license --license MIT"
+    after_help = "Example usage:\n  reg-cli init --github\n  reg-cli add readme\n  reg-cli add license --license MIT"
 )]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
+    #[arg(
+        long,
+        global = true,
+        help = "Save the entered answers to reg-config.toml without asking"
+    )]
+    save_config: bool,
 }
 
 #[derive(Subcommand)]
@@ -78,115 +139,63 @@ enum Commands {
 }
 
 fn main() -> io::Result<()> {
-    let cli: Cli = Cli::parse();
+    let Cli {
+        command,
+        save_config,
+    } = Cli::parse();
     let current_dir: PathBuf = std::env::current_dir().expect("Failed to get current directory");
+    let mut session = Session::load();
 
-    match cli.command {
+    match command {
         Commands::Init { github } => {
-            let config: ConfigFile = load_or_create_config()?;
-            let info: UserInfo = UserInfo {
-                author: config.author.expect("Author must be set"),
-                project: config.project_name.expect("Project name must be set"),
-                year: Utc::now().year(),
-            };
-            let license: String = config.license.expect("License must be set");
-            init_project(&current_dir, &info, &license, github)?;
-        }
-        Commands::Add { file, license } => {
-            let config: ConfigFile = load_or_create_config()?;
-            let info: UserInfo = UserInfo {
-                author: config.author.clone().expect("Author must be set"),
-                project: config
-                    .project_name
-                    .clone()
-                    .expect("Project name must be set"),
-                year: Utc::now().year(),
-            };
-            if let Some(file) = file {
-                if file == "config" {
-                    add_config()?;
-                } else {
-                    let lic: String = if file == "license" {
-                        license
-                            .or(config.license.clone())
-                            .unwrap_or_else(prompt_license)
-                    } else {
-                        String::new()
-                    };
-                    add_file(
-                        &current_dir,
-                        &info,
-                        &file,
-                        if lic.is_empty() { None } else { Some(&lic) },
-                    )?;
-                }
-            } else {
-                interactive_add(&current_dir, &info, &config)?;
+            for f in INIT_FILES {
+                add_file(&current_dir, &mut session, f, None)?;
+            }
+            if github {
+                add_file(&current_dir, &mut session, "github", None)?;
             }
         }
+        Commands::Add { file, license } => match file.as_deref() {
+            Some("config") => return add_config(),
+            Some(file) => add_file(&current_dir, &mut session, file, license.as_deref())?,
+            None => interactive_add(&current_dir, &mut session)?,
+        },
     }
-    Ok(())
+    offer_to_save(&session, save_config)
 }
 
-fn load_or_create_config() -> io::Result<ConfigFile> {
-    let config_path = Path::new(CONFIG_FILE);
-    if config_path.exists() {
-        if let Ok(content) = fs::read_to_string(config_path) {
-            if let Ok(cfg) = toml::from_str::<ConfigFile>(&content) {
-                if cfg.author.is_some() && cfg.project_name.is_some() && cfg.license.is_some() {
-                    println!("Loaded config from {}", CONFIG_FILE);
-                    return Ok(cfg);
-                }
-            }
-        }
-        println!("Config file exists but is incomplete. Please provide missing information:");
-    }
-    create_new_config()
+fn ask(question: &str) -> io::Result<String> {
+    Text::new(question).prompt().map_err(io::Error::other)
 }
 
-fn create_new_config() -> io::Result<ConfigFile> {
-    let author: String = Text::new("Enter author name:")
+fn prompt_license() -> io::Result<String> {
+    Select::new("Choose a license:", LICENSES.to_vec())
         .prompt()
-        .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
-    let project: String = Text::new("Enter project name:")
-        .prompt()
-        .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
-    let license: String = prompt_license();
-
-    let config: ConfigFile = ConfigFile {
-        author: Some(author),
-        project_name: Some(project),
-        license: Some(license),
-    };
-    save_config(&config)?;
-    Ok(config)
+        .map(str::to_string)
+        .map_err(io::Error::other)
 }
 
 fn save_config(config: &ConfigFile) -> io::Result<()> {
-    let config_content: String = format!(
-        "author = \"{}\"\nproject_name = \"{}\"\nlicense = \"{}\"\n",
-        config.author.as_ref().unwrap(),
-        config.project_name.as_ref().unwrap(),
-        config.license.as_ref().unwrap()
-    );
-    fs::write(CONFIG_FILE, config_content)?;
+    let content = toml::to_string(config).map_err(io::Error::other)?;
+    fs::write(CONFIG_FILE, content)?;
     println!("Config saved to {}", CONFIG_FILE);
     Ok(())
 }
 
-fn prompt_license() -> String {
-    Select::new("Choose a license:", LICENSES.to_vec())
-        .prompt()
-        .expect("Failed to select license")
-        .to_string()
-}
-
-fn init_project(target_dir: &Path, info: &UserInfo, license: &str, github: bool) -> io::Result<()> {
-    for f in INIT_FILES {
-        add_file(target_dir, info, f, Some(license))?;
+fn offer_to_save(session: &Session, force: bool) -> io::Result<()> {
+    if !session.dirty {
+        return Ok(());
     }
-    if github {
-        add_file(target_dir, info, "github", None)?;
+    let save = force
+        || Confirm::new(&format!(
+            "Save these answers to {} for next time?",
+            CONFIG_FILE
+        ))
+        .with_default(false)
+        .prompt()
+        .map_err(io::Error::other)?;
+    if save {
+        save_config(&session.config)?;
     }
     Ok(())
 }
@@ -204,52 +213,39 @@ fn get_embedded_file(path: &str) -> io::Result<String> {
 
 fn add_file(
     target_dir: &Path,
-    info: &UserInfo,
+    session: &mut Session,
     file_type: &str,
     license: Option<&str>,
 ) -> io::Result<()> {
-    match file_type {
-        "readme" => {
-            let content = get_embedded_file("README.md")?;
-            let dst_path = target_dir.join("README.md");
-            write_with_placeholders(&dst_path, &content, info)?;
-        }
-        "contribution" => {
-            let content = get_embedded_file("CONTRIBUTING.md")?;
-            let dst_path = target_dir.join("CONTRIBUTING.md");
-            write_with_placeholders(&dst_path, &content, info)?;
-        }
-        "code-of-conduct" => {
-            let content = get_embedded_file("CODE_OF_CONDUCT.md")?;
-            let dst_path = target_dir.join("CODE_OF_CONDUCT.md");
-            write_with_placeholders(&dst_path, &content, info)?;
-        }
-        "security" => {
-            let content = get_embedded_file("SECURITY.md")?;
-            let dst_path = target_dir.join("SECURITY.md");
-            write_with_placeholders(&dst_path, &content, info)?;
-        }
-        "license" => {
-            let lic: &str = license.expect("License type must be provided for 'license'");
-            let content = get_embedded_file(&format!("licenses/{}", lic))?;
-            let dst_path = target_dir.join("LICENSE");
-            write_with_placeholders(&dst_path, &content, info)?;
-        }
-        "github" => {
-            let github_dst: PathBuf = target_dir.join(".github");
-            copy_github_templates(&github_dst, info)?;
-        }
-        _ => {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "Unknown file type",
-            ));
-        }
-    };
-    Ok(())
+    if file_type == "license" {
+        let license = session.license(license)?;
+        let author = session.author()?;
+        let year = Utc::now().year().to_string();
+        let content = get_embedded_file(&format!("licenses/{}", license))?;
+        return write_with_placeholders(
+            &target_dir.join("LICENSE"),
+            &content,
+            &[(PLACEHOLDER_YEAR, &year), (PLACEHOLDER_AUTHOR, &author)],
+        );
+    }
+
+    let project = session.project()?;
+    let vars = [(PLACEHOLDER_PROJECT, project.as_str())];
+    if file_type == "github" {
+        return copy_github_templates(&target_dir.join(".github"), &vars);
+    }
+    let (_, template, dst) = FILES
+        .iter()
+        .find(|(name, _, _)| *name == file_type)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Unknown file type"))?;
+    write_with_placeholders(&target_dir.join(dst), &get_embedded_file(template)?, &vars)
 }
 
-fn write_with_placeholders(dst_path: &Path, content: &str, info: &UserInfo) -> io::Result<()> {
+fn write_with_placeholders(
+    dst_path: &Path,
+    content: &str,
+    vars: &[(&str, &str)],
+) -> io::Result<()> {
     if dst_path.exists() {
         let options: Vec<&str> = vec!["Overwrite", "Skip"];
         let choice: &str = Select::new(
@@ -267,10 +263,9 @@ fn write_with_placeholders(dst_path: &Path, content: &str, info: &UserInfo) -> i
         }
     }
 
-    let content = content
-        .replace(PLACEHOLDER_YEAR, &info.year.to_string())
-        .replace(PLACEHOLDER_AUTHOR, &info.author)
-        .replace(PLACEHOLDER_PROJECT, &info.project);
+    let content = vars.iter().fold(content.to_string(), |text, (key, value)| {
+        text.replace(key, value)
+    });
 
     if let Some(parent) = dst_path.parent() {
         fs::create_dir_all(parent)?;
@@ -280,33 +275,28 @@ fn write_with_placeholders(dst_path: &Path, content: &str, info: &UserInfo) -> i
     Ok(())
 }
 
-fn copy_github_templates(dst: &Path, info: &UserInfo) -> io::Result<()> {
+fn copy_github_templates(dst: &Path, vars: &[(&str, &str)]) -> io::Result<()> {
     for file_path in Asset::iter() {
         let path_str = file_path.as_ref();
 
-        if path_str.starts_with(".github/") {
+        if let Some(relative_path) = path_str.strip_prefix(".github/") {
             let content = get_embedded_file(path_str)?;
-
-            let relative_path = path_str.strip_prefix(".github/").unwrap();
-            let dst_path = dst.join(relative_path);
-
-            write_with_placeholders(&dst_path, &content, info)?;
+            write_with_placeholders(&dst.join(relative_path), &content, vars)?;
         }
     }
     Ok(())
 }
 
 fn add_config() -> io::Result<()> {
-    let config: ConfigFile = create_new_config()?;
-    println!("Configuration complete!");
-    println!("  Author: {}", config.author.unwrap());
-    println!("  Project: {}", config.project_name.unwrap());
-    println!("  License: {}", config.license.unwrap());
-    Ok(())
+    let config = ConfigFile {
+        author: Some(ask("Enter author name:")?),
+        project_name: Some(ask("Enter project name:")?),
+        license: Some(prompt_license()?),
+    };
+    save_config(&config)
 }
 
-fn interactive_add(target_dir: &Path, info: &UserInfo, config: &ConfigFile) -> io::Result<()> {
-    use inquire::MultiSelect;
+fn interactive_add(target_dir: &Path, session: &mut Session) -> io::Result<()> {
     let options: Vec<&str> = vec![
         "readme",
         "contribution",
@@ -320,16 +310,7 @@ fn interactive_add(target_dir: &Path, info: &UserInfo, config: &ConfigFile) -> i
         .unwrap_or_default();
 
     for choice in choices {
-        if choice == "config" {
-            add_config()?;
-        } else {
-            let license: Option<String> = if choice == "license" {
-                config.license.clone().or_else(|| Some(prompt_license()))
-            } else {
-                None
-            };
-            add_file(target_dir, info, choice, license.as_deref())?;
-        }
+        add_file(target_dir, session, choice, None)?;
     }
     Ok(())
 }
