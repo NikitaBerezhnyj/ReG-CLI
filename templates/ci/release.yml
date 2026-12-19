@@ -1,0 +1,80 @@
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+      release: ${{ steps.read.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      # <VERSION_SETUP>
+      - id: read
+        run: |
+          version=$(<VERSION_COMMAND>)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then
+            echo "Tag v$version already exists, nothing to release"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { target: <TARGET>, os: ubuntu-latest, file: <BUILT_FILE>, archive: tar.gz }
+    steps:
+      - uses: actions/checkout@v4
+      # <SETUP_STEPS>
+      - run: <BUILD_COMMAND>
+      - name: Package
+        run: |
+          name="<ARTIFACT_NAME>-v${{ needs.version.outputs.version }}-${{ matrix.target }}"
+          mkdir "$name"
+          cp "${{ matrix.file }}" README.md LICENSE "$name/"
+          if [ "${{ matrix.archive }}" = zip ]; then
+            if command -v zip > /dev/null; then zip -qr "$name.zip" "$name"; else 7z a -tzip "$name.zip" "$name" > /dev/null; fi
+          else
+            tar czf "$name.tar.gz" "$name"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: <ARTIFACT_NAME>-v*.${{ matrix.archive }}
+          if-no-files-found: error
+
+  release:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ needs.version.outputs.version }}" dist/* \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "v${{ needs.version.outputs.version }}" \
+            --generate-notes

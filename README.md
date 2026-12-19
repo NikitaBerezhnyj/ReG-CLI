@@ -86,8 +86,11 @@ After installing the project, you can perform the following actions:
      reg-cli add code-of-conduct
      reg-cli add security
      reg-cli add github
+     reg-cli add ci
      ```
 
+     > `reg-cli add ci` creates `.github/workflows/release.yml`, a standard release pipeline (`version` → `build` → `release`) with `<PLACEHOLDER>` slots for the version command, toolchain setup, build command and matrix targets. Fill them in for your stack.
+     >
      > For the license, you can immediately specify its type:
      >
      > ```bash

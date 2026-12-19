@@ -30,6 +30,7 @@ const FILES: &[(&str, &str, &str)] = &[
         "CODE_OF_CONDUCT.md",
     ),
     ("security", "SECURITY.md", "SECURITY.md"),
+    ("ci", "ci/release.yml", ".github/workflows/release.yml"),
 ];
 const PLACEHOLDER_YEAR: &str = "<YEAR>";
 const PLACEHOLDER_AUTHOR: &str = "<AUTHOR>";
@@ -128,7 +129,7 @@ enum Commands {
         long_about = "Add individual files like README, LICENSE, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, or GitHub templates."
     )]
     Add {
-        #[arg(value_parser = ["readme", "contribution", "code-of-conduct", "security", "license", "github", "config"], required = false)]
+        #[arg(value_parser = ["readme", "contribution", "code-of-conduct", "security", "license", "github", "ci", "config"], required = false)]
         file: Option<String>,
         #[arg(
             long,
@@ -234,16 +235,28 @@ fn add_file(
         );
     }
 
-    let project = session.project()?;
-    let vars = [(PLACEHOLDER_PROJECT, project.as_str())];
     if file_type == "github" {
-        return copy_github_templates(&target_dir.join(".github"), &vars);
+        let project = session.project()?;
+        return copy_github_templates(
+            &target_dir.join(".github"),
+            &[(PLACEHOLDER_PROJECT, &project)],
+        );
     }
     let (_, template, dst) = FILES
         .iter()
         .find(|(name, _, _)| *name == file_type)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Unknown file type"))?;
-    write_with_placeholders(&target_dir.join(dst), &get_embedded_file(template)?, &vars)
+    let content = get_embedded_file(template)?;
+    let project = if content.contains(PLACEHOLDER_PROJECT) {
+        session.project()?
+    } else {
+        String::new()
+    };
+    write_with_placeholders(
+        &target_dir.join(dst),
+        &content,
+        &[(PLACEHOLDER_PROJECT, &project)],
+    )
 }
 
 fn write_with_placeholders(
@@ -309,6 +322,7 @@ fn interactive_add(target_dir: &Path, session: &mut Session) -> io::Result<()> {
         "security",
         "license",
         "github",
+        "ci",
     ];
     let choices: Vec<&str> = MultiSelect::new("Select files to add:", options)
         .prompt()
