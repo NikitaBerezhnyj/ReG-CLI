@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   version:
@@ -30,16 +30,19 @@ jobs:
   build:
     needs: version
     if: needs.version.outputs.release == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     strategy:
       fail-fast: true
       matrix:
         include:
-          - { target: x86_64-unknown-linux-gnu, zig_target: x86_64-unknown-linux-gnu.2.17, bin: reg-cli, archive: tar.gz }
-          - { target: aarch64-unknown-linux-gnu, zig_target: aarch64-unknown-linux-gnu.2.17, bin: reg-cli, archive: tar.gz }
-          - { target: x86_64-pc-windows-gnu, zig_target: x86_64-pc-windows-gnu, bin: reg-cli.exe, archive: zip }
-          - { target: x86_64-apple-darwin, zig_target: x86_64-apple-darwin, bin: reg-cli, archive: tar.gz }
-          - { target: aarch64-apple-darwin, zig_target: aarch64-apple-darwin, bin: reg-cli, archive: tar.gz }
+          - { target: x86_64-unknown-linux-gnu, zig_target: x86_64-unknown-linux-gnu.2.17, os: ubuntu-latest, file: target/x86_64-unknown-linux-gnu/release/reg-cli, archive: tar.gz }
+          - { target: aarch64-unknown-linux-gnu, zig_target: aarch64-unknown-linux-gnu.2.17, os: ubuntu-latest, file: target/aarch64-unknown-linux-gnu/release/reg-cli, archive: tar.gz }
+          - { target: x86_64-pc-windows-gnu, zig_target: x86_64-pc-windows-gnu, os: ubuntu-latest, file: target/x86_64-pc-windows-gnu/release/reg-cli.exe, archive: zip }
+          - { target: x86_64-apple-darwin, zig_target: x86_64-apple-darwin, os: ubuntu-latest, file: target/x86_64-apple-darwin/release/reg-cli, archive: tar.gz }
+          - { target: aarch64-apple-darwin, zig_target: aarch64-apple-darwin, os: ubuntu-latest, file: target/aarch64-apple-darwin/release/reg-cli, archive: tar.gz }
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -56,9 +59,9 @@ jobs:
         run: |
           name="reg-cli-v${{ needs.version.outputs.version }}-${{ matrix.target }}"
           mkdir "$name"
-          cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" README.md LICENSE "$name/"
+          cp "${{ matrix.file }}" README.md LICENSE "$name/"
           if [ "${{ matrix.archive }}" = zip ]; then
-            zip -r "$name.zip" "$name"
+            if command -v zip > /dev/null; then zip -qr "$name.zip" "$name"; else 7z a -tzip "$name.zip" "$name" > /dev/null; fi
           else
             tar czf "$name.tar.gz" "$name"
           fi
@@ -71,6 +74,8 @@ jobs:
   release:
     needs: [version, build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
