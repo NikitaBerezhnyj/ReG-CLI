@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+env:
+  NAME: ${{ github.event.repository.name }}
+  VERSION_COMMAND: echo "VERSION_COMMAND is not configured" >&2; exit 1
+  CHECK_COMMAND: echo "Checks are not configured"
+  BUILD_COMMAND: echo "BUILD_COMMAND is not configured" >&2; exit 1
+
 jobs:
   version:
     runs-on: ubuntu-latest
@@ -16,10 +22,10 @@ jobs:
       release: ${{ steps.read.outputs.release }}
     steps:
       - uses: actions/checkout@v4
-      # <VERSION_SETUP>
+      # VERSION_SETUP: steps needed only if VERSION_COMMAND uses a tool the runner lacks
       - id: read
         run: |
-          version=$(<VERSION_COMMAND>)
+          version=$(${{ env.VERSION_COMMAND }})
           echo "version=$version" >> "$GITHUB_OUTPUT"
           if git ls-remote --exit-code --tags origin "refs/tags/v$version" > /dev/null; then
             echo "Tag v$version already exists, nothing to release"
@@ -28,8 +34,17 @@ jobs:
             echo "release=true" >> "$GITHUB_OUTPUT"
           fi
 
-  build:
+  check:
     needs: version
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # SETUP_STEPS: toolchain setup, the same as in build
+      - run: ${{ env.CHECK_COMMAND }}
+
+  build:
+    needs: [version, check]
     if: needs.version.outputs.release == 'true'
     runs-on: ${{ matrix.os }}
     defaults:
@@ -39,14 +54,18 @@ jobs:
       fail-fast: true
       matrix:
         include:
+          # optional field `args` is available to BUILD_COMMAND as $ARGS
           - { target: <TARGET>, os: ubuntu-latest, file: <BUILT_FILE>, archive: tar.gz }
     steps:
       - uses: actions/checkout@v4
-      # <SETUP_STEPS>
-      - run: <BUILD_COMMAND>
+      # SETUP_STEPS: toolchain setup, the same as in check
+      - run: ${{ env.BUILD_COMMAND }}
+        env:
+          TARGET: ${{ matrix.target }}
+          ARGS: ${{ matrix.args }}
       - name: Package
         run: |
-          name="<ARTIFACT_NAME>-v${{ needs.version.outputs.version }}-${{ matrix.target }}"
+          name="${{ env.NAME }}-v${{ needs.version.outputs.version }}-${{ matrix.target }}"
           mkdir "$name"
           cp "${{ matrix.file }}" README.md LICENSE "$name/"
           if [ "${{ matrix.archive }}" = zip ]; then
@@ -57,7 +76,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.target }}
-          path: <ARTIFACT_NAME>-v*.${{ matrix.archive }}
+          path: ${{ env.NAME }}-v*.${{ matrix.archive }}
           if-no-files-found: error
 
   release:
