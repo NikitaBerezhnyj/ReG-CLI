@@ -8,6 +8,7 @@
         "mlugg",
         "serde",
         "taiki",
+        "tzip",
         "zigbuild"
     ]
 }
