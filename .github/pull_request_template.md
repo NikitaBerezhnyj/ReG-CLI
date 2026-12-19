@@ -1,4 +1,4 @@
-# Pull Request for ReG
+# Pull Request for ReG-CLI
 
 ## Description
 

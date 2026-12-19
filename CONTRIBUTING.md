@@ -1,11 +1,11 @@
-# Contributing to ReG
+# Contributing to ReG-CLI
 
-Thank you for your interest in contributing to **ReG**!  
+Thank you for your interest in contributing to **ReG-CLI**!  
 We appreciate every contribution, big or small, and your efforts help improve the project for everyone.
 
 ## How to Contribute
 
-There are several ways you can contribute to **ReG**:
+There are several ways you can contribute to **ReG-CLI**:
 
 ### 1. Reporting Issues
 
@@ -14,7 +14,7 @@ There are several ways you can contribute to **ReG**:
 
 ### 2. Suggesting Enhancements
 
-- If you have ideas for improving **ReG**, please describe them in a new issue.
+- If you have ideas for improving **ReG-CLI**, please describe them in a new issue.
 - Include examples or use cases whenever possible.
 
 ### 3. Submitting Pull Requests
@@ -23,12 +23,12 @@ There are several ways you can contribute to **ReG**:
 - Keep your changes focused on a single purpose.
 - Write clear and descriptive commit messages.
 - Include tests for any new functionality.
-- Ensure your code follows the existing style and conventions of **ReG**.
+- Ensure your code follows the existing style and conventions of **ReG-CLI**.
 
 ### 4. Code Review
 
 - Review open pull requests when possible.
-- Provide constructive feedback to help maintain the quality of **ReG**.
+- Provide constructive feedback to help maintain the quality of **ReG-CLI**.
 - Be respectful and collaborative in discussions.
 
 ## Guidelines
@@ -40,6 +40,6 @@ There are several ways you can contribute to **ReG**:
 
 ## Thank You!
 
-Your contributions make **ReG** better for everyone.  
+Your contributions make **ReG-CLI** better for everyone.  
 Even small fixes, documentation updates, or suggestions are highly valued.  
-We look forward to your contributions and appreciate your help in making **ReG** a stronger, more reliable project.
+We look forward to your contributions and appreciate your help in making **ReG-CLI** a stronger, more reliable project.

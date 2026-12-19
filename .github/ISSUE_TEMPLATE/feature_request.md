@@ -1,6 +1,6 @@
 ---
 name: Feature Request
-about: Suggest a new idea or improvement for ReG
+about: Suggest a new idea or improvement for ReG-CLI
 title: "[Feature] "
 labels: enhancement
 assignees: ""
@@ -8,7 +8,7 @@ assignees: ""
 
 ## Feature Description
 
-A clear and concise description of the feature you would like to see in ReG.
+A clear and concise description of the feature you would like to see in ReG-CLI.
 
 ## Problem Statement
 
