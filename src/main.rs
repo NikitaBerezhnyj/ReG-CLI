@@ -219,9 +219,14 @@ fn add_file(
 ) -> io::Result<()> {
     if file_type == "license" {
         let license = session.license(license)?;
+        let template = format!("licenses/{}", license);
+        if Asset::get(&template).is_none() {
+            println!("No template for license {}, skipping LICENSE", license);
+            return Ok(());
+        }
         let author = session.author()?;
         let year = Utc::now().year().to_string();
-        let content = get_embedded_file(&format!("licenses/{}", license))?;
+        let content = get_embedded_file(&template)?;
         return write_with_placeholders(
             &target_dir.join("LICENSE"),
             &content,
