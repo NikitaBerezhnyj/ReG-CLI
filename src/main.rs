@@ -1,19 +1,22 @@
 use chrono::{Datelike, Utc};
-use clap::{Parser, Subcommand};
+use clap::builder::PossibleValuesParser;
+use clap::{Args, Parser, Subcommand};
 use inquire::Text;
 use inquire::{Confirm, MultiSelect, Select};
 use rust_embed::RustEmbed;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::io;
+use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 #[derive(RustEmbed)]
 #[folder = "templates/"]
 struct Asset;
 
 const CONFIG_FILE: &str = "reg-config.toml";
-const LICENSES: &[&str] = &["MIT", "Apache-2.0", "GPL-3.0", "BSD-3-Clause", "Unlicense"];
+const LICENSES: [&str; 5] = ["MIT", "Apache-2.0", "GPL-3.0", "BSD-3-Clause", "Unlicense"];
+const NO_LICENSE: &str = "Unlicense";
 const INIT_FILES: &[&str] = &[
     "readme",
     "contribution",
@@ -36,59 +39,109 @@ const PLACEHOLDER_YEAR: &str = "<YEAR>";
 const PLACEHOLDER_AUTHOR: &str = "<AUTHOR>";
 const PLACEHOLDER_PROJECT: &str = "<PROJECT_NAME>";
 
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Default, Clone, Deserialize, Serialize, Args)]
 struct ConfigFile {
+    #[arg(long, global = true, help = "Author name (used in LICENSE)")]
     #[serde(skip_serializing_if = "Option::is_none")]
     author: Option<String>,
+    #[arg(
+        long,
+        global = true,
+        help = "Project name (used in README, .github templates)"
+    )]
     #[serde(skip_serializing_if = "Option::is_none")]
     project_name: Option<String>,
+    #[arg(
+        long,
+        global = true,
+        value_parser = PossibleValuesParser::new(LICENSES),
+        help = "License type; Unlicense means no LICENSE file is created"
+    )]
     #[serde(skip_serializing_if = "Option::is_none")]
     license: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Conflict {
+    Ask,
+    Overwrite,
+    Skip,
 }
 
 struct Session {
     config: ConfigFile,
     dirty: bool,
+    interactive: bool,
+    conflict: Conflict,
 }
 
 impl Session {
-    fn load() -> Self {
-        let config = fs::read_to_string(CONFIG_FILE)
-            .ok()
-            .and_then(|content| toml::from_str(&content).ok())
-            .unwrap_or_default();
+    fn new(file: ConfigFile, flags: ConfigFile, interactive: bool, conflict: Conflict) -> Self {
+        let mut config = file;
+        let mut dirty = false;
+        for (slot, flag) in [
+            (&mut config.author, flags.author),
+            (&mut config.project_name, flags.project_name),
+            (&mut config.license, flags.license),
+        ] {
+            if flag.is_some() && *slot != flag {
+                *slot = flag;
+                dirty = true;
+            }
+        }
         Session {
             config,
-            dirty: false,
+            dirty,
+            interactive,
+            conflict,
         }
     }
 
     fn author(&mut self) -> io::Result<String> {
-        resolve(&mut self.config.author, &mut self.dirty, || {
-            ask("Enter author name:")
-        })
+        resolve(
+            &mut self.config.author,
+            &mut self.dirty,
+            self.interactive,
+            "--author",
+            || ask("Enter author name:"),
+        )
     }
 
     fn project(&mut self) -> io::Result<String> {
-        resolve(&mut self.config.project_name, &mut self.dirty, || {
-            ask("Enter project name:")
-        })
+        resolve(
+            &mut self.config.project_name,
+            &mut self.dirty,
+            self.interactive,
+            "--project-name",
+            || ask("Enter project name:"),
+        )
     }
 
-    fn license(&mut self, requested: Option<&str>) -> io::Result<String> {
-        match requested {
-            Some(license) => Ok(license.to_string()),
-            None => resolve(&mut self.config.license, &mut self.dirty, prompt_license),
-        }
+    fn license(&mut self) -> io::Result<String> {
+        resolve(
+            &mut self.config.license,
+            &mut self.dirty,
+            self.interactive,
+            "--license",
+            prompt_license,
+        )
     }
 }
 
 fn resolve(
     slot: &mut Option<String>,
     dirty: &mut bool,
+    interactive: bool,
+    flag: &str,
     prompt: impl FnOnce() -> io::Result<String>,
 ) -> io::Result<String> {
     if slot.is_none() {
+        if !interactive {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("missing {flag} (pass it as a flag or set it in {CONFIG_FILE})"),
+            ));
+        }
         *slot = Some(prompt()?);
         *dirty = true;
     }
@@ -100,18 +153,35 @@ fn resolve(
     name = "reg-cli",
     version,
     about = "Project boilerplate generator",
-    long_about = "CLI tool to quickly create project repositories with standard files and templates.\nYou can initialize a project or add individual files. All commands are interactive and guided.",
-    after_help = "Example usage:\n  reg-cli init --github\n  reg-cli add readme\n  reg-cli add license --license MIT"
+    long_about = "CLI tool to quickly create project repositories with standard files and templates.\nMissing values are asked interactively, or pass them as flags (--author, --project-name, --license) to run without prompts.",
+    after_help = "Example usage:\n  reg-cli init --github\n  reg-cli add readme\n  reg-cli add license --license MIT --author Name\n\nFor scripts and agents (never prompts, fails if a value is missing):\n  reg-cli init --non-interactive --author Name --project-name App --license MIT --force"
 )]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
+    #[command(flatten)]
+    config: ConfigFile,
     #[arg(
         long,
         global = true,
         help = "Save the entered answers to reg-config.toml without asking"
     )]
     save_config: bool,
+    #[arg(
+        long,
+        global = true,
+        conflicts_with = "skip_existing",
+        help = "Overwrite existing files without asking"
+    )]
+    force: bool,
+    #[arg(long, global = true, help = "Skip existing files without asking")]
+    skip_existing: bool,
+    #[arg(
+        long,
+        global = true,
+        help = "Never prompt; fail if a required value is missing (implied when stdin is not a terminal)"
+    )]
+    non_interactive: bool,
 }
 
 #[derive(Subcommand)]
@@ -125,44 +195,71 @@ enum Commands {
         github: bool,
     },
     #[command(
-        about = "Add a single file to your project",
-        long_about = "Add individual files like README, LICENSE, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, or GitHub templates."
+        about = "Add one or more files to your project",
+        long_about = "Add files like README, LICENSE, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, GitHub templates or CI, or write reg-config.toml (config). Without arguments an interactive menu is shown."
     )]
     Add {
-        #[arg(value_parser = ["readme", "contribution", "code-of-conduct", "security", "license", "github", "ci", "config"], required = false)]
-        file: Option<String>,
-        #[arg(
-            long,
-            help = "Specify license type (MIT, Apache-2.0, GPL-3.0, BSD-3-Clause, Unlicense)"
-        )]
-        license: Option<String>,
+        #[arg(value_parser = ["readme", "contribution", "code-of-conduct", "security", "license", "github", "ci", "config"], num_args = 0..)]
+        files: Vec<String>,
     },
 }
 
-fn main() -> io::Result<()> {
-    let Cli {
-        command,
-        save_config,
-    } = Cli::parse();
-    let current_dir: PathBuf = std::env::current_dir().expect("Failed to get current directory");
-    let mut session = Session::load();
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
 
-    match command {
+fn run() -> io::Result<()> {
+    let cli = Cli::parse();
+    let interactive = !cli.non_interactive && io::stdin().is_terminal();
+    let conflict = if cli.force {
+        Conflict::Overwrite
+    } else if cli.skip_existing || !interactive {
+        Conflict::Skip
+    } else {
+        Conflict::Ask
+    };
+    let current_dir: PathBuf = std::env::current_dir()?;
+    let mut session = Session::new(
+        read_config_file(),
+        cli.config.clone(),
+        interactive,
+        conflict,
+    );
+
+    match cli.command {
         Commands::Init { github } => {
             for f in INIT_FILES {
-                add_file(&current_dir, &mut session, f, None)?;
+                add_file(&current_dir, &mut session, f)?;
             }
             if github {
-                add_file(&current_dir, &mut session, "github", None)?;
+                add_file(&current_dir, &mut session, "github")?;
             }
         }
-        Commands::Add { file, license } => match file.as_deref() {
-            Some("config") => return add_config(),
-            Some(file) => add_file(&current_dir, &mut session, file, license.as_deref())?,
-            None => interactive_add(&current_dir, &mut session)?,
-        },
+        Commands::Add { files } if files.is_empty() => interactive_add(&current_dir, &mut session)?,
+        Commands::Add { files } => {
+            for file in &files {
+                if file == "config" {
+                    add_config(&mut session, &cli.config)?;
+                } else {
+                    add_file(&current_dir, &mut session, file)?;
+                }
+            }
+        }
     }
-    offer_to_save(&session, save_config)
+    offer_to_save(&session, cli.save_config)
+}
+
+fn read_config_file() -> ConfigFile {
+    fs::read_to_string(CONFIG_FILE)
+        .ok()
+        .and_then(|content| toml::from_str(&content).ok())
+        .unwrap_or_default()
 }
 
 fn ask(question: &str) -> io::Result<String> {
@@ -188,13 +285,14 @@ fn offer_to_save(session: &Session, force: bool) -> io::Result<()> {
         return Ok(());
     }
     let save = force
-        || Confirm::new(&format!(
-            "Save these answers to {} for next time?",
-            CONFIG_FILE
-        ))
-        .with_default(false)
-        .prompt()
-        .map_err(io::Error::other)?;
+        || session.interactive
+            && Confirm::new(&format!(
+                "Save these answers to {} for next time?",
+                CONFIG_FILE
+            ))
+            .with_default(false)
+            .prompt()
+            .map_err(io::Error::other)?;
     if save {
         save_config(&session.config)?;
     }
@@ -212,26 +310,22 @@ fn get_embedded_file(path: &str) -> io::Result<String> {
         })
 }
 
-fn add_file(
-    target_dir: &Path,
-    session: &mut Session,
-    file_type: &str,
-    license: Option<&str>,
-) -> io::Result<()> {
+fn add_file(target_dir: &Path, session: &mut Session, file_type: &str) -> io::Result<()> {
+    let conflict = session.conflict;
     if file_type == "license" {
-        let license = session.license(license)?;
-        let template = format!("licenses/{}", license);
-        if Asset::get(&template).is_none() {
-            println!("No template for license {}, skipping LICENSE", license);
+        let license = session.license()?;
+        if license == NO_LICENSE {
+            println!("License {license} selected: no LICENSE file created");
             return Ok(());
         }
         let author = session.author()?;
         let year = Utc::now().year().to_string();
-        let content = get_embedded_file(&template)?;
+        let content = get_embedded_file(&format!("licenses/{license}"))?;
         return write_with_placeholders(
             &target_dir.join("LICENSE"),
             &content,
             &[(PLACEHOLDER_YEAR, &year), (PLACEHOLDER_AUTHOR, &author)],
+            conflict,
         );
     }
 
@@ -240,6 +334,7 @@ fn add_file(
         return copy_github_templates(
             &target_dir.join(".github"),
             &[(PLACEHOLDER_PROJECT, &project)],
+            conflict,
         );
     }
     let (_, template, dst) = FILES
@@ -256,6 +351,7 @@ fn add_file(
         &target_dir.join(dst),
         &content,
         &[(PLACEHOLDER_PROJECT, &project)],
+        conflict,
     )
 }
 
@@ -263,20 +359,30 @@ fn write_with_placeholders(
     dst_path: &Path,
     content: &str,
     vars: &[(&str, &str)],
+    conflict: Conflict,
 ) -> io::Result<()> {
     if dst_path.exists() {
-        let options: Vec<&str> = vec!["Overwrite", "Skip"];
-        let choice: &str = Select::new(
-            &format!(
-                "File {} already exists. What would you like to do?",
+        let overwrite = match conflict {
+            Conflict::Overwrite => true,
+            Conflict::Skip => false,
+            Conflict::Ask => {
+                Select::new(
+                    &format!(
+                        "File {} already exists. What would you like to do?",
+                        dst_path.display()
+                    ),
+                    vec!["Overwrite", "Skip"],
+                )
+                .prompt()
+                .map_err(io::Error::other)?
+                    == "Overwrite"
+            }
+        };
+        if !overwrite {
+            println!(
+                "Skipped (already exists, use --force to overwrite): {}",
                 dst_path.display()
-            ),
-            options,
-        )
-        .prompt()
-        .unwrap();
-        if choice == "Skip" {
-            println!("Skipped: {}", dst_path.display());
+            );
             return Ok(());
         }
     }
@@ -293,28 +399,35 @@ fn write_with_placeholders(
     Ok(())
 }
 
-fn copy_github_templates(dst: &Path, vars: &[(&str, &str)]) -> io::Result<()> {
+fn copy_github_templates(dst: &Path, vars: &[(&str, &str)], conflict: Conflict) -> io::Result<()> {
     for file_path in Asset::iter() {
         let path_str = file_path.as_ref();
 
         if let Some(relative_path) = path_str.strip_prefix(".github/") {
             let content = get_embedded_file(path_str)?;
-            write_with_placeholders(&dst.join(relative_path), &content, vars)?;
+            write_with_placeholders(&dst.join(relative_path), &content, vars, conflict)?;
         }
     }
     Ok(())
 }
 
-fn add_config() -> io::Result<()> {
-    let config = ConfigFile {
-        author: Some(ask("Enter author name:")?),
-        project_name: Some(ask("Enter project name:")?),
-        license: Some(prompt_license()?),
-    };
-    save_config(&config)
+fn add_config(session: &mut Session, flags: &ConfigFile) -> io::Result<()> {
+    session.config = flags.clone();
+    session.author()?;
+    session.project()?;
+    session.license()?;
+    save_config(&session.config)?;
+    session.dirty = false;
+    Ok(())
 }
 
 fn interactive_add(target_dir: &Path, session: &mut Session) -> io::Result<()> {
+    if !session.interactive {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "no files given: run `reg-cli add <file>...` (readme, contribution, code-of-conduct, security, license, github, ci, config)",
+        ));
+    }
     let options: Vec<&str> = vec![
         "readme",
         "contribution",
@@ -329,7 +442,44 @@ fn interactive_add(target_dir: &Path, session: &mut Session) -> io::Result<()> {
         .unwrap_or_default();
 
     for choice in choices {
-        add_file(target_dir, session, choice, None)?;
+        add_file(target_dir, session, choice)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn flags(author: Option<&str>) -> ConfigFile {
+        ConfigFile {
+            author: author.map(str::to_string),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn flag_overrides_file_and_marks_dirty() {
+        let session = Session::new(
+            flags(Some("file")),
+            flags(Some("flag")),
+            false,
+            Conflict::Skip,
+        );
+        assert_eq!(session.config.author.as_deref(), Some("flag"));
+        assert!(session.dirty);
+    }
+
+    #[test]
+    fn same_flag_value_is_not_dirty() {
+        let session = Session::new(flags(Some("a")), flags(Some("a")), false, Conflict::Skip);
+        assert!(!session.dirty);
+    }
+
+    #[test]
+    fn missing_value_without_prompts_fails_and_names_the_flag() {
+        let mut session = Session::new(flags(None), flags(None), false, Conflict::Skip);
+        let error = session.author().unwrap_err().to_string();
+        assert!(error.contains("--author"), "{error}");
+    }
 }
