@@ -118,12 +118,13 @@ After installing the project, you can perform the following actions:
 5. **Run without prompts** (scripts and AI agents). Every answer has a flag, and the tool never prompts when `--non-interactive` is set or stdin is not a terminal:
 
    ```bash
-   reg-cli init --github --author "Name" --project-name "App" --license MIT --force
-   reg-cli add readme security --project-name "App"
-   reg-cli add config --author "Name" --project-name "App" --license MIT
+   reg-cli init --github --author "Name" --project "App" --license MIT --force
+   reg-cli add readme security --project "App"
+   reg-cli add config --author "Name" --project "App" --license MIT
    ```
 
-   - Values are taken from flags first, then from `reg-config.toml`. If one is still missing, the command fails and names the flag to pass.
+   - `init` does not fail when a value is missing: it skips the file that needs it and says why (for example `Skipped license: missing --author …`), then continues with the rest.
+   - Values are taken from flags first, then from `reg-config.toml`. If one is still missing, `add` fails and names the flag to pass.
    - Existing files are skipped unless you pass `--force`; `--skip-existing` makes the skip explicit.
    - `--save-config` writes the flag values to `reg-config.toml`.
 
