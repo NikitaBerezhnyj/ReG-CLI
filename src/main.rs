@@ -45,7 +45,7 @@ struct ConfigFile {
     #[serde(skip_serializing_if = "Option::is_none")]
     author: Option<String>,
     #[arg(
-        long = "project",
+        long,
         global = true,
         help = "Project name (used in README, .github templates)"
     )]
@@ -112,7 +112,7 @@ impl Session {
             &mut self.config.project_name,
             &mut self.dirty,
             self.interactive,
-            "--project",
+            "--project-name",
             || ask("Enter project name:"),
         )
     }
@@ -153,8 +153,8 @@ fn resolve(
     name = "reg-cli",
     version,
     about = "Project boilerplate generator",
-    long_about = "CLI tool to quickly create project repositories with standard files and templates.\nMissing values are asked interactively, or pass them as flags (--author, --project, --license) to run without prompts.",
-    after_help = "Example usage:\n  reg-cli init --github\n  reg-cli add readme\n  reg-cli add license --license MIT --author Name\n\nFor scripts and agents (never prompts, fails if a value is missing):\n  reg-cli init --non-interactive --author Name --project App --license MIT --force"
+    long_about = "CLI tool to quickly create project repositories with standard files and templates.\nMissing values are asked interactively, or pass them as flags (--author, --project-name, --license) to run without prompts.",
+    after_help = "Example usage:\n  reg-cli init --github\n  reg-cli add readme\n  reg-cli add license --license MIT --author Name\n\nFor scripts and agents (never prompts, fails if a value is missing):\n  reg-cli init --non-interactive --author Name --project-name App --license MIT --force"
 )]
 struct Cli {
     #[command(subcommand)]
