@@ -91,11 +91,15 @@ After installing the project, you can perform the following actions:
 
      > `reg-cli add ci` creates `.github/workflows/release.yml`, a standard release pipeline (`version` → `build` → `release`) with `<PLACEHOLDER>` slots for the version command, toolchain setup, build command and matrix targets. Fill them in for your stack.
      >
+     > Several files can be given at once: `reg-cli add readme license security`.
+     >
      > For the license, you can immediately specify its type:
      >
      > ```bash
      > reg-cli add license --license MIT
      > ```
+     >
+     > `Unlicense` means "no license": the tool reports it and creates no `LICENSE` file.
 
    - Add multiple files at once (via an interactive menu):
 
@@ -110,6 +114,18 @@ After installing the project, you can perform the following actions:
    ```bash
    reg-cli add config
    ```
+
+5. **Run without prompts** (scripts and AI agents). Every answer has a flag, and the tool never prompts when `--non-interactive` is set or stdin is not a terminal:
+
+   ```bash
+   reg-cli init --github --author "Name" --project-name "App" --license MIT --force
+   reg-cli add readme security --project-name "App"
+   reg-cli add config --author "Name" --project-name "App" --license MIT
+   ```
+
+   - Values are taken from flags first, then from `reg-config.toml`. If one is still missing, the command fails and names the flag to pass.
+   - Existing files are skipped unless you pass `--force`; `--skip-existing` makes the skip explicit.
+   - `--save-config` writes the flag values to `reg-config.toml`.
 
 ## License & Community Guidelines
 
