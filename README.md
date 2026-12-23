@@ -86,13 +86,13 @@ After installing the project, you can perform the following actions:
      reg-cli add code-of-conduct
      reg-cli add security
      reg-cli add github
-     reg-cli add ci
-     reg-cli add pages
+     reg-cli add ci-release
+     reg-cli add ci-pages
      ```
 
-     > `reg-cli add ci` creates `.github/workflows/release.yml`, a standard release pipeline (`version` → `build` → `release`) with `<PLACEHOLDER>` slots for the version command, toolchain setup, build command and matrix targets. Fill them in for your stack.
+     > `reg-cli add ci-release` creates `.github/workflows/release.yml`, a standard release pipeline (`version` → `build` → `release`) with `<PLACEHOLDER>` slots for the version command, toolchain setup, build command and matrix targets. Fill them in for your stack.
      >
-     > `reg-cli add pages` creates `.github/workflows/pages.yml`, which publishes `website/` to GitHub Pages: with a `package.json` it runs `npm ci && npm run build` and publishes `website/dist` (Astro), without one it publishes the folder as is. Change `SITE_DIR` / `BUILD_DIR` (and `on.paths`) for another layout, and set **Settings → Pages → Source** to **GitHub Actions** once.
+     > `reg-cli add ci-pages` creates `.github/workflows/pages.yml`, which publishes `website/` to GitHub Pages: with a `package.json` it runs `npm ci && npm run build` and publishes `website/dist` (Astro), without one it publishes the folder as is. Change `SITE_DIR` / `BUILD_DIR` (and `on.paths`) for another layout, and set **Settings → Pages → Source** to **GitHub Actions** once.
      >
      > Several files can be given at once: `reg-cli add readme license security`.
      >
