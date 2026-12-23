@@ -33,8 +33,22 @@ const FILES: &[(&str, &str, &str)] = &[
         "CODE_OF_CONDUCT.md",
     ),
     ("security", "SECURITY.md", "SECURITY.md"),
-    ("ci", "ci/release.yml", ".github/workflows/release.yml"),
-    ("pages", "ci/pages.yml", ".github/workflows/pages.yml"),
+    (
+        "ci-release",
+        "ci/release.yml",
+        ".github/workflows/release.yml",
+    ),
+    ("ci-pages", "ci/pages.yml", ".github/workflows/pages.yml"),
+];
+const ADD_FILES: [&str; 8] = [
+    "readme",
+    "contribution",
+    "code-of-conduct",
+    "security",
+    "license",
+    "github",
+    "ci-release",
+    "ci-pages",
 ];
 const PLACEHOLDER_YEAR: &str = "<YEAR>";
 const PLACEHOLDER_AUTHOR: &str = "<AUTHOR>";
@@ -197,10 +211,10 @@ enum Commands {
     },
     #[command(
         about = "Add one or more files to your project",
-        long_about = "Add files like README, LICENSE, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, GitHub templates, CI or a GitHub Pages workflow, or write reg-config.toml (config). Without arguments an interactive menu is shown."
+        long_about = "Add files like README, LICENSE, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, GitHub templates, CI workflows (ci-release, ci-pages), or write reg-config.toml (config). Without arguments an interactive menu is shown."
     )]
     Add {
-        #[arg(value_parser = ["readme", "contribution", "code-of-conduct", "security", "license", "github", "ci", "pages", "config"], num_args = 0..)]
+        #[arg(value_parser = PossibleValuesParser::new(ADD_FILES.into_iter().chain(["config"])), num_args = 0..)]
         files: Vec<String>,
     },
 }
@@ -429,20 +443,13 @@ fn interactive_add(target_dir: &Path, session: &mut Session) -> io::Result<()> {
     if !session.interactive {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "no files given: run `reg-cli add <file>...` (readme, contribution, code-of-conduct, security, license, github, ci, pages, config)",
+            format!(
+                "no files given: run `reg-cli add <file>...` ({}, config)",
+                ADD_FILES.join(", ")
+            ),
         ));
     }
-    let options: Vec<&str> = vec![
-        "readme",
-        "contribution",
-        "code-of-conduct",
-        "security",
-        "license",
-        "github",
-        "ci",
-        "pages",
-    ];
-    let choices: Vec<&str> = MultiSelect::new("Select files to add:", options)
+    let choices: Vec<&str> = MultiSelect::new("Select files to add:", ADD_FILES.to_vec())
         .prompt()
         .unwrap_or_default();
 
