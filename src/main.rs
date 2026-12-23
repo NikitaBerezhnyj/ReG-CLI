@@ -33,22 +33,18 @@ const FILES: &[(&str, &str, &str)] = &[
         "CODE_OF_CONDUCT.md",
     ),
     ("security", "SECURITY.md", "SECURITY.md"),
-    (
-        "ci-release",
-        "ci/release.yml",
-        ".github/workflows/release.yml",
-    ),
-    ("ci-pages", "ci/pages.yml", ".github/workflows/pages.yml"),
+    ("release", "ci/release.yml", ".github/workflows/release.yml"),
+    ("pages", "ci/pages.yml", ".github/workflows/pages.yml"),
 ];
-const ADD_FILES: [&str; 8] = [
+const CI_WORKFLOWS: [&str; 2] = ["release", "pages"];
+const ADD_FILES: [&str; 7] = [
     "readme",
     "contribution",
     "code-of-conduct",
     "security",
     "license",
     "github",
-    "ci-release",
-    "ci-pages",
+    "ci",
 ];
 const PLACEHOLDER_YEAR: &str = "<YEAR>";
 const PLACEHOLDER_AUTHOR: &str = "<AUTHOR>";
@@ -211,11 +207,15 @@ enum Commands {
     },
     #[command(
         about = "Add one or more files to your project",
-        long_about = "Add files like README, LICENSE, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, GitHub templates, CI workflows (ci-release, ci-pages), or write reg-config.toml (config). Without arguments an interactive menu is shown."
+        long_about = "Add files like README, LICENSE, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, GitHub templates, CI workflows (ci --release, ci --pages), or write reg-config.toml (config). Without arguments an interactive menu is shown."
     )]
     Add {
         #[arg(value_parser = PossibleValuesParser::new(ADD_FILES.into_iter().chain(["config"])), num_args = 0..)]
         files: Vec<String>,
+        #[arg(long, help = "With ci: add the release pipeline (release.yml)")]
+        release: bool,
+        #[arg(long, help = "With ci: add the GitHub Pages deploy (pages.yml)")]
+        pages: bool,
     },
 }
 
@@ -259,13 +259,25 @@ fn run() -> io::Result<()> {
                 }
             }
         }
-        Commands::Add { files } if files.is_empty() => interactive_add(&current_dir, &mut session)?,
-        Commands::Add { files } => {
+        Commands::Add {
+            files,
+            release,
+            pages,
+        } => {
+            if (release || pages) && !files.iter().any(|file| file == "ci") {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "--release and --pages only apply to `reg-cli add ci`",
+                ));
+            }
+            if files.is_empty() {
+                interactive_add(&current_dir, &mut session)?;
+            }
             for file in &files {
-                if file == "config" {
-                    add_config(&mut session, &cli.config)?;
-                } else {
-                    add_file(&current_dir, &mut session, file)?;
+                match file.as_str() {
+                    "config" => add_config(&mut session, &cli.config)?,
+                    "ci" => add_ci(&current_dir, &mut session, release, pages)?,
+                    _ => add_file(&current_dir, &mut session, file)?,
                 }
             }
         }
@@ -454,7 +466,34 @@ fn interactive_add(target_dir: &Path, session: &mut Session) -> io::Result<()> {
         .unwrap_or_default();
 
     for choice in choices {
-        add_file(target_dir, session, choice)?;
+        if choice == "ci" {
+            add_ci(target_dir, session, false, false)?;
+        } else {
+            add_file(target_dir, session, choice)?;
+        }
+    }
+    Ok(())
+}
+
+fn add_ci(target_dir: &Path, session: &mut Session, release: bool, pages: bool) -> io::Result<()> {
+    let mut chosen: Vec<&str> = CI_WORKFLOWS
+        .into_iter()
+        .zip([release, pages])
+        .filter_map(|(name, wanted)| wanted.then_some(name))
+        .collect();
+    if chosen.is_empty() {
+        if !session.interactive {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "missing --release or --pages for `reg-cli add ci`",
+            ));
+        }
+        chosen = MultiSelect::new("Select CI workflows:", CI_WORKFLOWS.to_vec())
+            .prompt()
+            .map_err(io::Error::other)?;
+    }
+    for workflow in chosen {
+        add_file(target_dir, session, workflow)?;
     }
     Ok(())
 }
@@ -493,5 +532,14 @@ mod tests {
         let mut session = Session::new(flags(None), flags(None), false, Conflict::Skip);
         let error = session.author().unwrap_err().to_string();
         assert!(error.contains("--author"), "{error}");
+    }
+
+    #[test]
+    fn ci_without_a_workflow_flag_fails_without_prompts() {
+        let mut session = Session::new(flags(None), flags(None), false, Conflict::Skip);
+        let error = add_ci(Path::new("."), &mut session, false, false)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("--pages"), "{error}");
     }
 }
