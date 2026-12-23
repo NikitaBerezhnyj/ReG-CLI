@@ -34,6 +34,7 @@ const FILES: &[(&str, &str, &str)] = &[
     ),
     ("security", "SECURITY.md", "SECURITY.md"),
     ("ci", "ci/release.yml", ".github/workflows/release.yml"),
+    ("pages", "ci/pages.yml", ".github/workflows/pages.yml"),
 ];
 const PLACEHOLDER_YEAR: &str = "<YEAR>";
 const PLACEHOLDER_AUTHOR: &str = "<AUTHOR>";
@@ -196,10 +197,10 @@ enum Commands {
     },
     #[command(
         about = "Add one or more files to your project",
-        long_about = "Add files like README, LICENSE, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, GitHub templates or CI, or write reg-config.toml (config). Without arguments an interactive menu is shown."
+        long_about = "Add files like README, LICENSE, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY, GitHub templates, CI or a GitHub Pages workflow, or write reg-config.toml (config). Without arguments an interactive menu is shown."
     )]
     Add {
-        #[arg(value_parser = ["readme", "contribution", "code-of-conduct", "security", "license", "github", "ci", "config"], num_args = 0..)]
+        #[arg(value_parser = ["readme", "contribution", "code-of-conduct", "security", "license", "github", "ci", "pages", "config"], num_args = 0..)]
         files: Vec<String>,
     },
 }
@@ -428,7 +429,7 @@ fn interactive_add(target_dir: &Path, session: &mut Session) -> io::Result<()> {
     if !session.interactive {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "no files given: run `reg-cli add <file>...` (readme, contribution, code-of-conduct, security, license, github, ci, config)",
+            "no files given: run `reg-cli add <file>...` (readme, contribution, code-of-conduct, security, license, github, ci, pages, config)",
         ));
     }
     let options: Vec<&str> = vec![
@@ -439,6 +440,7 @@ fn interactive_add(target_dir: &Path, session: &mut Session) -> io::Result<()> {
         "license",
         "github",
         "ci",
+        "pages",
     ];
     let choices: Vec<&str> = MultiSelect::new("Select files to add:", options)
         .prompt()
